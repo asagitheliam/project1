@@ -1,72 +1,88 @@
-import nltk 
-import re 
-import string
-# Download required NLTK resources (run once)
-nltk.download('punkt')
-nltk.download('punkt_tab')
-nltk.download('stopwords')
-nltk.download('wordnet')
-nltk.download('omw-1.4')
+#Import necessary libraries
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import seaborn as sns
+import nltk
+import requests
+import re
 
-from nltk.tokenize import word_tokenize
-from nltk.corpus import stopwords
-from nltk.stem import PorterStemmer, WordNetLemmatizer
+#install nltk vader_lexicon if not already installed
+nltk.download('vader_lexicon')
+from nltk.sentiment.vader import SentimentIntensityAnalyzer
 
-#Input text
-text = ("My name is Vo Ho Vinh Hung, born in 04/10/2004. Currently, Im a third-year student in majoring English for Logistics. Im come from Cu Chi district, Ho Chi Minh city." 
-"In my free time, I enjoy watching movies and listening to musics. When I want to relax or improve my-self, I usually go jogging or study on my own." 
+#download the dataset from dropbox
+url = "https://www.dropbox.com/scl/fi/w937d5gtkztw5ntztphb6/5000tweets.csv?rlkey=e5conogzw61vu2jht733pllai&st=7tdpcegm&dl=1"
+""
+response = requests.get(url)
+with open('5000tweets.csv', 'wb') as file:
+    file.write(response.content)
+
+#Load the dataset
+tweets = pd.read_csv('5000tweets.csv')
+
+#Display the first few rows of the dataset
+print(tweets.head())
+
+#Preprocess the data 
+tweets['text'].str.replace(r'http\S+', '', regex=True) # Remove URLs
+tweets['text'] = tweets['text'].str.replace(r'@\S+', '', regex=True) # Remove mentions
+tweets['text'] = tweets['text'].str.replace(r'#\S+', '', regex=True) # Remove hashtags
+tweets['text'] = tweets['text'].str.lower() # Convert to lowercase
+#Analyze the sentiment
+sia = SentimentIntensityAnalyzer()
+tweets['polarity_score'] = tweets['text'].apply(lambda x: sia.polarity_scores(x)['compound'])
+tweets['sentiment'] = np.where(tweets['polarity_score'] > 0.05, 'positive', np.where(tweets['polarity_score'] < -0.05, 'negative', 'neutral'))
+
+#Visualize the sentiment distribution
+plt.figure(figsize=(10, 6))
+sns.countplot(x='sentiment', data=tweets)
+order = ['positive', 'neutral', 'negative']
+plt.title('Sentiment Distribution of Tweets')
+plt.show()
+
+#visualize sentiment trend over time (assuming there's a 'timestamp' column in the dataset format)
+if 'timestamp' in tweets.columns:
+    try:
+        tweets['timestamp'] = pd.to_datetime(
+            tweets['timestamp'],
+            utc=True,                      #convert everything to utc
+            errors = 'raise'
 )
-print("ORIGINAL TEXT:\n", text)
-print("-" * 60)
+    except ValueError:
+        #Remove unknown timezone abbreviations before parsing
+        def _clean(ts: str) -> str:
 
-#Tokenization
-tokens = word_tokenize(text)
-print("TOKEN:\n", tokens)
-print("-" * 60)
-
-#Lowercasing
-lower_tokens = [token.lower() for token in tokens]
-print("LOWERCASED TOKENS:\n", lower_tokens)
-print("-" * 60)
-
-#Stopword Removal
-stop_words = set(stopwords.words('english'))
-filtered_tokens = [token for token in lower_tokens if token not in stop_words]
-print("FILTERED TOKENS (STOPWORDS REMOVED):\n", filtered_tokens)
-print("-" * 60)
-
-#Punctuation Removal
-punctuaion_table = str.maketrans('', '', string.punctuation)
-punctuation_free_tokens = [token.translate(punctuaion_table) for token in filtered_tokens if token.translate(punctuaion_table)]
-print("PUNCTUATION FREE TOKENS:\n", punctuation_free_tokens)
-print("-" * 60)
-
-#Stemming
-stemmer = PorterStemmer()
-stemmed_tokens = [stemmer.stem(token) for token in punctuation_free_tokens]
-print("STEMMED TOKENS:\n", stemmed_tokens)
-print("-" * 60)
-
-#Lemmatization
-lemmatizer = WordNetLemmatizer()
-lemmatized_tokens = [lemmatizer.lemmatize(token) for token in punctuation_free_tokens]
-print("LEMMATIZED TOKENS:\n", lemmatized_tokens)
-print("-" * 60)
-
-#Text Normalization Function
-def normalize_text(input_text):
-    # Tokenization
-    tokens = word_tokenize(input_text)
-    # Lowercasing
-    lower_tokens = [token.lower() for token in tokens]
-    # Stopword Removal
-    stop_words = set(stopwords.words('english'))
-    filtered_tokens = [token for token in lower_tokens if token not in stop_words]
-    # Punctuation Removal
-    punctuaion_table = str.maketrans('', '', string.punctuation)
-    punctuation_free_tokens = [token.translate(punctuaion_table) for token in filtered_tokens if token.translate(punctuaion_table)]
-    # Lemmatization
-    lemmatizer = WordNetLemmatizer()
-    lemmatized_tokens = [lemmatizer.lemmatize(token) for token in punctuation_free_tokens]
+        #strip out all-caps token of 2-4 letters (e.g., "PST", "EST")
+            return re.sub(r"\b[A-Z]{2,4}\b", "", ts).strip()
     
-    return lemmatized_tokens    
+    tweets['timestamp'] = tweets['timestamp'].astype (str).apply(lambda x: pd.to_datetime(_clean(x), errors='coerce', utc=True)
+                                                                 
+                                                                )
+    #if the column is still not datetime, coerce silently 
+    tweets['timestamp'] = pd.to_datetime(tweets['timestamp'], errors='coerce')
+
+    tweets.set_index('timestamp', inplace=True)
+    daily_sentiments = tweets.resample('D').apply(lambda x:x['sentiment'].value_counts(normalize=True) *100)
+    daily_sentiments = daily_sentiments.fillna(0).reset_index()
+
+    #Plotting
+    plt.figure(figsize=(12, 6))
+    sns.lineplot(data=daily_sentiments, x='timestamp', y='positive', label='Positive')
+    sns.lineplot(data=daily_sentiments, x='timestamp', y='neutral', label   ='Neutral')
+    sns.lineplot(data=daily_sentiments, x='timestamp', y='negative', label='Negative')
+    plt.title('Daily Sentiment Trends of Tweets')
+    plt.xlabel('Date')
+    plt.ylabel('Percentage of Tweets')
+    plt.legend()   
+    plt.show()
+
+    
+    
+
+
+
+
+
+
+
